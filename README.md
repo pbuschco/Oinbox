@@ -23,7 +23,7 @@ No per-seat fees, no servers to run, no vendor holding your mail.
 
 ![OpenInbox: unlimited business email, forever free](assets/openinbox-social-preview-1280x640.png)
 
-> [!WARNING]
+> [!WARNING!]
 > **OpenInbox is in beta.** It may have bugs and needs extensive testing. Try it on a spare domain before you rely on it for important mail. See [Project status](#project-status).
 
 ## Contents
