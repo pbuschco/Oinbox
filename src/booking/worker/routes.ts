@@ -29,6 +29,7 @@ import {
   lookupCrmContactNameForUser,
   removeEventTypeAttachment,
   saveUserAvailability,
+  sendDirectCalendarInvite,
   sendHostBookingInvite,
   updateEventType,
 } from './service';
@@ -39,15 +40,22 @@ import { extractBookingsSubdomain } from './subdomain';
 
 export const bookingRoutes = new Hono<AppBindings>();
 
-const daySchema = z.object({
-  dayOfWeek: z.number().int().min(0).max(6),
+const intervalSchema = z.object({
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   endTime: z.string().regex(/^\d{2}:\d{2}$/),
+});
+
+const daySchema = z.object({
+  dayOfWeek: z.number().int().min(0).max(6),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).optional().default('09:00'),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/).optional().default('17:00'),
   isEnabled: z.boolean(),
+  intervals: z.array(intervalSchema).max(6).optional(),
 });
 
 const availabilitySchema = z.object({
   timezone: z.string().trim().min(1).max(80),
+  bufferMinutes: z.number().int().min(0).max(120).optional(),
   days: z.array(daySchema).min(1).max(7),
 });
 
@@ -63,6 +71,7 @@ const eventTypeSchema = z.object({
   senderMode: z.enum(['user', 'company']).optional(),
   companySenderPrefix: z.string().trim().max(64).optional(),
   linkedSignatureTemplateId: z.string().trim().max(64).nullable().optional(),
+  timezone: z.string().trim().max(80).optional(),
 });
 
 const updateEventTypeSchema = eventTypeSchema.partial();
@@ -81,11 +90,25 @@ const recipientEntrySchema = z.union([
   }),
 ]);
 
+function requestCfTimezone(req: Request): string | undefined {
+  const cf = (req as unknown as { cf?: { timezone?: unknown } }).cf;
+  return typeof cf?.timezone === 'string' && cf.timezone.trim() ? cf.timezone.trim() : undefined;
+}
+
 bookingRoutes.get('/booking/availability', async (c) => {
-  return c.json(await getUserAvailability(c.env, currentUser(c)));
+  return c.json(await getUserAvailability(c.env, currentUser(c), requestCfTimezone(c.req.raw)));
 });
 
 bookingRoutes.put('/booking/availability', async (c) => {
+  const input = await parseBody(c, availabilitySchema);
+  return c.json(await saveUserAvailability(c.env, currentUser(c), input));
+});
+
+bookingRoutes.get('/bookings/availability', async (c) => {
+  return c.json(await getUserAvailability(c.env, currentUser(c), requestCfTimezone(c.req.raw)));
+});
+
+bookingRoutes.put('/bookings/availability', async (c) => {
   const input = await parseBody(c, availabilitySchema);
   return c.json(await saveUserAvailability(c.env, currentUser(c), input));
 });
@@ -111,7 +134,8 @@ bookingRoutes.get('/booking/event-types', async (c) => {
 
 bookingRoutes.post('/booking/event-types', async (c) => {
   const input = await parseBody(c, eventTypeSchema);
-  return c.json(await createEventType(c.env, currentUser(c), input), 201);
+  const timezone = input.timezone || requestCfTimezone(c.req.raw);
+  return c.json(await createEventType(c.env, currentUser(c), { ...input, timezone }), 201);
 });
 
 bookingRoutes.patch('/booking/event-types/:id', async (c) => {
@@ -186,6 +210,40 @@ bookingRoutes.post('/booking/send-invite', async (c) => {
     originUrl: new URL(c.req.url).origin,
   });
   return c.json(res, input.mode === 'book_now' ? 201 : 200);
+});
+
+const directInviteSchema = z.object({
+  mailboxId: z.number().int().positive().nullable().optional(),
+  eventTypeId: z.number().int().positive().nullable().optional(),
+  title: z.string().trim().min(1).max(160),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  startIso: z.string().min(10).max(64).optional(),
+  timezone: z.string().trim().max(80).optional(),
+  durationMinutes: z.number().int().min(5).max(480),
+  location: z.string().max(500).optional(),
+  recipients: z.array(recipientEntrySchema).min(1).max(20),
+  notes: z.string().max(2000).optional(),
+  senderMode: z.enum(['user', 'company']).optional(),
+  companySenderPrefix: z.string().trim().max(64).optional(),
+});
+
+bookingRoutes.post('/bookings/direct-invite', async (c) => {
+  const input = await parseBody(c, directInviteSchema);
+  const res = await sendDirectCalendarInvite(c.env, currentUser(c), {
+    ...input,
+    originUrl: new URL(c.req.url).origin,
+  });
+  return c.json(res, 201);
+});
+
+bookingRoutes.post('/booking/direct-invite', async (c) => {
+  const input = await parseBody(c, directInviteSchema);
+  const res = await sendDirectCalendarInvite(c.env, currentUser(c), {
+    ...input,
+    originUrl: new URL(c.req.url).origin,
+  });
+  return c.json(res, 201);
 });
 
 bookingRoutes.post('/booking/bookings/:id/cancel', async (c) => {

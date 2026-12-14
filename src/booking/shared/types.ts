@@ -44,17 +44,27 @@ export const COMMON_TIMEZONES = [
   'Australia/Sydney',
 ] as const;
 
+export const BUFFER_MINUTE_OPTIONS = [0, 10, 15, 30] as const;
+
+export interface AvailabilityInterval {
+  startTime: string; // "HH:MM" (00:00 .. 23:45)
+  endTime: string; // "HH:MM" (00:15 .. 24:00)
+}
+
 export interface AvailabilityDay {
   dayOfWeek: number; // 0 (Sun) .. 6 (Sat)
-  startTime: string; // "HH:MM"
-  endTime: string; // "HH:MM"
+  startTime: string; // "HH:MM" (first interval start for backwards compatibility)
+  endTime: string; // "HH:MM" (last interval end for backwards compatibility)
   isEnabled: boolean;
+  intervals?: AvailabilityInterval[]; // split shifts/breaks on the same day
 }
 
 export interface UserAvailability {
   username: string;
   timezone: string;
+  bufferMinutes: number;
   days: AvailabilityDay[];
+  isConfigured?: boolean;
 }
 
 export interface BookingEventAttachment {
@@ -106,7 +116,7 @@ export interface BookingDomainStatusInfo {
 
 export interface BookingRecord {
   id: number;
-  eventTypeId: number;
+  eventTypeId: number | null;
   eventTypeTitle: string;
   eventTypeSlug: string;
   locationType: BookingLocationType;

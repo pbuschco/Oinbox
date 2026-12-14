@@ -34,14 +34,20 @@ export async function ensureBookingTables(db: D1Database): Promise<void> {
         start_time TEXT NOT NULL DEFAULT '09:00',
         end_time TEXT NOT NULL DEFAULT '17:00',
         is_enabled INTEGER NOT NULL DEFAULT 1,
+        intervals_json TEXT NOT NULL DEFAULT '[]',
+        buffer_minutes INTEGER NOT NULL DEFAULT 0,
         UNIQUE (user_id, day_of_week)
       )`,
     ),
     db.prepare(
       `CREATE TABLE IF NOT EXISTS bookings (
         id INTEGER PRIMARY KEY,
-        event_type_id INTEGER NOT NULL REFERENCES booking_event_types(id) ON DELETE CASCADE,
+        event_type_id INTEGER REFERENCES booking_event_types(id) ON DELETE SET NULL,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        mailbox_id INTEGER REFERENCES mailboxes(id) ON DELETE SET NULL,
+        custom_title TEXT,
+        custom_location TEXT,
+        custom_duration_minutes INTEGER,
         guest_name TEXT NOT NULL,
         guest_email TEXT NOT NULL,
         guest_notes TEXT NOT NULL DEFAULT '',
@@ -100,7 +106,7 @@ export async function ensureBookingTables(db: D1Database): Promise<void> {
     }
   }
 
-  // Backfill additional_guests and sender identity columns on existing live bookings tables.
+  // Backfill additional_guests, sender identity, and direct calendar invite columns on existing live bookings tables.
   const bookingInfo = await db.prepare('PRAGMA table_info(bookings)').all<{ name: string }>();
   if (bookingInfo.results?.length) {
     const bCols = new Set(bookingInfo.results.map((c) => c.name));
@@ -119,6 +125,48 @@ export async function ensureBookingTables(db: D1Database): Promise<void> {
     if (!bCols.has('company_sender_prefix')) {
       await db
         .prepare("ALTER TABLE bookings ADD COLUMN company_sender_prefix TEXT NOT NULL DEFAULT 'booking+invite'")
+        .run()
+        .catch(() => undefined);
+    }
+    if (!bCols.has('mailbox_id')) {
+      await db
+        .prepare('ALTER TABLE bookings ADD COLUMN mailbox_id INTEGER')
+        .run()
+        .catch(() => undefined);
+    }
+    if (!bCols.has('custom_title')) {
+      await db
+        .prepare('ALTER TABLE bookings ADD COLUMN custom_title TEXT')
+        .run()
+        .catch(() => undefined);
+    }
+    if (!bCols.has('custom_location')) {
+      await db
+        .prepare('ALTER TABLE bookings ADD COLUMN custom_location TEXT')
+        .run()
+        .catch(() => undefined);
+    }
+    if (!bCols.has('custom_duration_minutes')) {
+      await db
+        .prepare('ALTER TABLE bookings ADD COLUMN custom_duration_minutes INTEGER')
+        .run()
+        .catch(() => undefined);
+    }
+  }
+
+  // Backfill intervals_json and buffer_minutes on existing live booking_availability tables.
+  const availInfo = await db.prepare('PRAGMA table_info(booking_availability)').all<{ name: string }>();
+  if (availInfo.results?.length) {
+    const aCols = new Set(availInfo.results.map((c) => c.name));
+    if (!aCols.has('intervals_json')) {
+      await db
+        .prepare("ALTER TABLE booking_availability ADD COLUMN intervals_json TEXT NOT NULL DEFAULT '[]'")
+        .run()
+        .catch(() => undefined);
+    }
+    if (!aCols.has('buffer_minutes')) {
+      await db
+        .prepare('ALTER TABLE booking_availability ADD COLUMN buffer_minutes INTEGER NOT NULL DEFAULT 0')
         .run()
         .catch(() => undefined);
     }
