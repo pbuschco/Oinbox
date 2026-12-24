@@ -9,7 +9,7 @@ import { EncryptionKeyError } from './lib/crypto';
 import { CfError } from './cloudflare/client';
 import { ProviderError } from './providers/types';
 import { logError } from './lib/log';
-import { isSetupComplete, loadSettings } from './db/settings';
+import { isSetupComplete, loadSettings, setConfiguredAppName } from './db/settings';
 import { loadSession } from './auth/session';
 import { csrfProtection, requireAdmin, requireUser } from './auth/middleware';
 import { setup } from './routes/setup';
@@ -29,6 +29,7 @@ import { crmRoutes } from '../crm/routes';
 import { knowledgeRoutes } from '../knowledge/routes';
 import { folderRoutes } from '../folders/routes';
 import { brandingRoutes } from '../branding/routes';
+import { composerRoutes } from '../composer/routes';
 
 export const app = new Hono<AppBindings>().basePath('/api');
 
@@ -80,6 +81,7 @@ app.use('*', csrfProtection);
 // Session and the setup gate: until the owner claims the instance, only setup and session
 // endpoints answer.
 app.use('*', async (c, next) => {
+  setConfiguredAppName(c.env.APP_NAME);
   await migrated(c.env);
   c.set('settings', await loadSettings(c.env.DB));
   const path = c.req.path;
@@ -120,3 +122,4 @@ app.route('/', crmRoutes);
 app.route('/', knowledgeRoutes);
 app.route('/', folderRoutes);
 app.route('/', brandingRoutes);
+app.route('/', composerRoutes);

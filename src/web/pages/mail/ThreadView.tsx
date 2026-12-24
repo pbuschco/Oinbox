@@ -62,6 +62,8 @@ import { Composer, withSignature, type ComposeState, type SendRequest } from './
 import { PickTimeDialog } from './PickTimeDialog';
 import { useThread, useThreadActions, type Action } from './data';
 import { BrandBadge, resolveBrandIdentity } from '../../../crm/web/BrandBadge';
+import { SenderEmailPopover } from '../../../crm/web/SenderEmailPopover';
+import { QuickSendInviteModal, type QuickInviteTarget } from '../../../booking/web/QuickSendInviteModal';
 import { MoveToFolderMenu } from '../../../folders/web/MoveToFolderMenu';
 import { QuickSenderRuleDialog } from '../../../folders/web/QuickSenderRuleDialog';
 import { useCustomFolders, useMoveToFolder } from '../../../folders/web/useFolders';
@@ -103,6 +105,7 @@ export function ThreadView({
   onToggleAi,
   crmOpen,
   onToggleCrm,
+  onOpenCrmContact,
   showBrandBadge = false,
 }: {
   threadId: number;
@@ -116,6 +119,7 @@ export function ThreadView({
   onToggleAi?: () => void;
   crmOpen?: boolean;
   onToggleCrm?: () => void;
+  onOpenCrmContact?: (email: string, name?: string) => void;
   showBrandBadge?: boolean;
 }) {
   const { data, isLoading, error } = useThread(threadId);
@@ -129,6 +133,7 @@ export function ThreadView({
   const [pickSnooze, setPickSnooze] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [quickRuleOpen, setQuickRuleOpen] = useState(false);
+  const [inviteTarget, setInviteTarget] = useState<QuickInviteTarget | null>(null);
   const own = useMemo(() => ownAddresses(mailboxes), [mailboxes]);
   const mailbox = mailboxes.find((m) => m.id === data?.thread.mailboxId);
   const user = useUser();
@@ -492,6 +497,8 @@ export function ThreadView({
                   mailboxId={t.mailboxId}
                   onReply={(kind) => startReply(m, kind)}
                   onChanged={() => qc.invalidateQueries({ queryKey: ['thread', threadId] })}
+                  onOpenCrmContact={onOpenCrmContact}
+                  onSendInvite={setInviteTarget}
                 />
               ))}
             </div>
@@ -593,6 +600,12 @@ export function ThreadView({
           onCompleted={() => onBack()}
         />
       )}
+      <QuickSendInviteModal
+        target={inviteTarget}
+        mailboxId={t.mailboxId}
+        mailboxes={mailboxes}
+        onClose={() => setInviteTarget(null)}
+      />
     </div>
   );
 }
@@ -813,6 +826,8 @@ function MessageItem({
   mailboxId,
   onReply,
   onChanged,
+  onOpenCrmContact,
+  onSendInvite,
 }: {
   message: Message;
   own: Set<string>;
@@ -822,6 +837,8 @@ function MessageItem({
   mailboxId: number;
   onReply: (kind: ReplyKind) => void;
   onChanged: () => void;
+  onOpenCrmContact?: (email: string, name?: string) => void;
+  onSendInvite?: (target: QuickInviteTarget) => void;
 }) {
   const { data: session } = useSession();
   const toast = useToast();
@@ -921,8 +938,28 @@ function MessageItem({
         <Avatar name={m.from.name} address={m.from.address} logo={m.fromLogo} size={36} />
         <div className="min-w-0 flex-1 cursor-pointer" onClick={onToggle}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="text-sm font-semibold">{m.from.name || m.from.address}</span>
-            {m.from.name && <span className="truncate text-[12.5px] text-faint max-md:hidden">{m.from.address}</span>}
+            {m.from.name ? (
+              <>
+                <span className="text-sm font-semibold">{m.from.name}</span>
+                <SenderEmailPopover
+                  name={m.from.name}
+                  email={m.from.address}
+                  logo={m.fromLogo}
+                  triggerClassName="max-w-[220px] sm:max-w-none text-[12.5px] text-faint"
+                  onEditContact={onOpenCrmContact}
+                  onSendInvite={onSendInvite}
+                />
+              </>
+            ) : (
+              <SenderEmailPopover
+                name=""
+                email={m.from.address}
+                logo={m.fromLogo}
+                triggerClassName="text-sm font-semibold text-fg"
+                onEditContact={onOpenCrmContact}
+                onSendInvite={onSendInvite}
+              />
+            )}
             <span onClick={(e) => e.stopPropagation()}>
               <AuthBadge m={m} />
             </span>

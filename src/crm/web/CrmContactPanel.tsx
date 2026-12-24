@@ -29,6 +29,7 @@ import { Avatar, Badge, PageSpinner } from '../../web/components/ui/misc';
 import { useToast } from '../../web/components/ui/overlay';
 import type { CrmContact, CrmContactProfile } from '../types';
 import { BrandBadge, resolveBrandIdentity } from './BrandBadge';
+import { SentInvitesCard } from './SentInvitesCard';
 
 interface ContactFormState {
   fullName: string;
@@ -86,11 +87,13 @@ function docStatusTone(status: string): 'success' | 'warning' | 'danger' | 'prim
 export function CrmContactPanel({
   threadId,
   mailboxes,
+  focusContact,
   onClose,
   onSelectThread,
 }: {
   threadId: number;
   mailboxes: Mailbox[];
+  focusContact?: { email: string; name?: string; nonce: number } | null;
   onClose: () => void;
   onSelectThread: (threadId: number, mailboxId: number) => void;
 }) {
@@ -107,8 +110,20 @@ export function CrmContactPanel({
     enabled: threadId > 0,
   });
 
-  const contacts = useMemo(() => extractExternalContacts(threadQ.data, own), [threadQ.data, own]);
+  const contacts = useMemo(() => {
+    const base = extractExternalContacts(threadQ.data, own);
+    const focusAddr = focusContact?.email?.trim().toLowerCase();
+    if (focusAddr && !base.some((c) => c.address === focusAddr)) {
+      return [{ address: focusAddr, name: focusContact?.name?.trim() || '' }, ...base];
+    }
+    return base;
+  }, [threadQ.data, own, focusContact]);
   const [selectedEmail, setSelectedEmail] = useState<string>('');
+
+  useEffect(() => {
+    const focusAddr = focusContact?.email?.trim().toLowerCase();
+    if (focusAddr) setSelectedEmail(focusAddr);
+  }, [focusContact?.email, focusContact?.nonce]);
 
   useEffect(() => {
     if (!contacts.length) {
@@ -577,6 +592,17 @@ export function CrmContactPanel({
                   <p className="text-xs text-faint">No contracts or NDAs sent yet.</p>
                 )}
               </div>
+
+              {/* 4. Sent Invites */}
+              <SentInvitesCard
+                contactEmail={activeContact.address}
+                contactName={form.fullName || activeContact.name || ''}
+                contactCompany={form.company}
+                isSavedCrmContact={Boolean(profileQ.data?.contact.id)}
+                activeMailboxId={threadQ.data?.thread.mailboxId}
+                mailboxes={mailboxes}
+                invites={history?.sentInvites ?? []}
+              />
             </div>
           </div>
         )}

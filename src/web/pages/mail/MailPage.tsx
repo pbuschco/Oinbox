@@ -3,7 +3,9 @@ import { Navigate, useLocation, useNavigate, useParams, useSearchParams, Routes,
 import { useQueryClient } from '@tanstack/react-query';
 import { Inbox, Sparkles } from 'lucide-react';
 import { api, errorText, post } from '../../lib/api';
+import { resolveBrandName } from '../../lib/brand';
 import { fullDate } from '../../lib/format';
+import { useSession } from '../../lib/session';
 import { cn, storageGet, storageSet } from '../../lib/utils';
 import { withSignature, Composer, type ComposeState, type SendRequest } from './Composer';
 import { MailSidebar } from './MailSidebar';
@@ -99,6 +101,14 @@ function MailApp() {
       return value;
     });
   }, []);
+  const [crmFocusContact, setCrmFocusContact] = useState<{ email: string; name?: string; nonce: number } | null>(null);
+  const openCrmContact = useCallback(
+    (email: string, name?: string) => {
+      setCrmFocusContact({ email, name, nonce: Date.now() });
+      setCrmOpen(true);
+    },
+    [setCrmOpen],
+  );
   const [composers, setComposers] = useState<ComposeState[]>([]);
   const [replyRequest, setReplyRequest] = useState<{ kind: 'reply' | 'replyAll' | 'forward'; nonce: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -290,12 +300,21 @@ function MailApp() {
     return () => window.removeEventListener('pagehide', flush);
   }, []);
 
+  const lastViewRef = useRef<string>('inbox');
+  useEffect(() => {
+    if (view && view !== 'search') lastViewRef.current = view;
+  }, [view]);
+
   const onSearch = useCallback(
     (q: string) => {
-      if (q.trim()) navigate(`/mail/${mailboxParam}/search?q=${encodeURIComponent(q.trim())}`);
-      else navigate(`/mail/${mailboxParam}/inbox`);
+      const clean = q.trim();
+      if (clean) {
+        navigate(`/mail/${mailboxParam}/search?q=${encodeURIComponent(clean)}`, { replace: view === 'search' });
+      } else {
+        navigate(`/mail/${mailboxParam}/${lastViewRef.current || 'inbox'}`);
+      }
     },
-    [mailboxParam, navigate],
+    [mailboxParam, navigate, view],
   );
 
   // Keyboard shortcuts (Ctrl/⌘ K is in the app shell).
@@ -403,14 +422,17 @@ function MailApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, [list, focusIndex, selected, allMatching, threadId, view, base, suffix, mailboxParam, navigate, openCompose, openThread, act, bulkAction, setSelected, toast]);
 
-  // The browser tab shows the unread count.
+  const { data: session } = useSession();
+  const brandName = resolveBrandName(session?.instanceName);
+
+  // The browser tab shows the unread count and configured brand name.
   useEffect(() => {
     const unread = (mailboxes ?? []).reduce((n, m) => n + (m.unread.inbox ?? 0), 0);
-    document.title = unread ? `(${unread}) Inbox · OpenInbox` : 'OpenInbox';
+    document.title = unread ? `(${unread}) Inbox · ${brandName}` : brandName;
     return () => {
-      document.title = 'OpenInbox';
+      document.title = brandName;
     };
-  }, [mailboxes]);
+  }, [mailboxes, brandName]);
 
   if (isLoading || !mailboxes) return <PageSpinner />;
 
@@ -479,6 +501,7 @@ function MailApp() {
             onToggleAi={() => setAiOpen((v) => !v)}
             crmOpen={crmOpen}
             onToggleCrm={() => setCrmOpen((v) => !v)}
+            onOpenCrmContact={openCrmContact}
             showBrandBadge={mailboxParam === 'all' && mailboxes.length > 1}
           />
         ) : (
@@ -507,6 +530,7 @@ function MailApp() {
             <CrmContactPanel
               threadId={threadId}
               mailboxes={mailboxes}
+              focusContact={crmFocusContact}
               onClose={() => setCrmOpen(false)}
               onSelectThread={(tid, mid) => {
                 const targetBox = mailboxParam === 'all' ? 'all' : String(mid);
